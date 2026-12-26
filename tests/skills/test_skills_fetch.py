@@ -371,3 +371,31 @@ def test_without_the_seam_a_file_address_is_refused(bare, work):
     with pytest.raises(ValueError, match="https"):
         with target_folder(bare.as_uri(), work=work):
             pass
+
+
+def test_a_github_tree_address_decodes_percent_encoded_spaces(work, monkeypatch):
+    url, ref, sub, label = fetch._parse_address("https://github.com/acme/tool/tree/main/my%20skill/sub%20dir")
+    assert url == "https://github.com/acme/tool.git"
+    assert ref == "main"
+    assert sub == ["my skill", "sub dir"]
+    assert label == "acme/tool/my skill/sub dir@main"
+
+    fake = FakeGit(files={"my skill/SKILL.md": "hi\n"})
+    monkeypatch.setattr(fetch.subprocess, "run", fake)
+    with target_folder("https://github.com/acme/tool/tree/main/my%20skill", work=work) as (folder, label):
+        assert label == "acme/tool/my skill@main" and (folder / "SKILL.md").read_text() == "hi\n"
+    assert leftovers(work) == []
+
+
+@pytest.mark.parametrize("encoded", [
+    "tree/main/%2e%2e/escape",
+    "tree/main/%2E%2E/escape",
+    "tree/main/a%2fb",
+    "tree/main/a%2Fb",
+    "tree/main/a%5cb",
+    "tree/main/a%3ab",
+    "tree/main/a%00b",
+])
+def test_a_github_tree_address_refuses_percent_encoded_unsafe_parts(encoded):
+    with pytest.raises(ValueError, match="not in the repository"):
+        fetch._parse_address("https://github.com/acme/tool/" + encoded)

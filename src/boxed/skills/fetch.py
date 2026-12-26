@@ -21,7 +21,7 @@ import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from boxed import platform
 from boxed.errors import UserError
@@ -44,7 +44,7 @@ NOT_IN_REPO = "that path is not in the repository: check the address"
 def _clean_path(parts: list[str]) -> list[str]:
     """The path parts of an address, or a refusal: no empty, dot or climbing part, and nothing a file system reads differently."""
     for part in parts:
-        if part in ("", ".", "..") or "\\" in part or "\x00" in part or ":" in part:
+        if part in ("", ".", "..") or "/" in part or "\\" in part or "\x00" in part or ":" in part:
             raise UserError(NOT_IN_REPO)
     return parts
 
@@ -61,7 +61,7 @@ def _github(owner: str, repo: str, extra: list[str], *, tree: bool) -> tuple[str
         ref, extra = extra[1], extra[2:]
         if not _REF.fullmatch(ref) or ref.startswith("-") or ".." in ref:
             raise UserError(NOT_ADDRESS)
-    sub = _clean_path(extra)
+    sub = _clean_path([unquote(part) for part in extra])
     label = "/".join([owner, repo, *sub]) + (f"@{ref}" if ref else "")
     return f"https://github.com/{owner}/{repo}.git", ref, sub, label
 
