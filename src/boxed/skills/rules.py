@@ -1895,9 +1895,11 @@ class _Entry:
             upper = name.upper()
             if upper == "BASE_URL" and "model_providers" not in path:
                 upper = ""  # a generic name: only a Codex model provider's base_url is the AI endpoint
-            where = ".".join(p for i, p in enumerate(path) if not i or p != path[i - 1]) or name
-            text = str(value) if value is not None else ""
             inner = path[len(self.prefix):]  # the path inside the entry
+            overlap = next((k for k in range(min(len(self.prefix), len(inner)), 0, -1) if self.prefix[-k:] == inner[:k]), 0)
+            combined = self.prefix + inner[overlap:]
+            where = ".".join(p for i, p in enumerate(combined) if not i or p != combined[i - 1]) or name
+            text = str(value) if value is not None else ""
             env = self.kind == "setting" and len(inner) >= 2 and (inner[-2] == "env" or inner[-3:-1] == ("shell_environment_policy", "set"))
             top = self.kind == "setting" and len(inner) == 1
             tls_off = _TLS_OFF.get(upper) or ("0" if env and "TLS_REJECT_UNAUTHORIZED" in upper else None)
