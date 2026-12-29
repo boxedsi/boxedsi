@@ -4,6 +4,7 @@ import csv
 import io
 import re
 import zipfile
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
 from ..detect.patterns import names_a_secret
@@ -122,20 +123,29 @@ def _secret_headers(openpyxl, sheet, rows: set[int], columns: set[int]) -> dict[
     a value, the first row that holds a visible value (a hidden row above the header must not hide it) and the header row of each
     table the sheet declares (Insert > Table), which counts down to the end of its table."""
     found: dict[int, list[tuple[int, int | None]]] = {}
-    first = next((cell.row for cell in _cells(sheet) if cell.value is not None), None)
-    shown = next(
-        (cell.row for cell in _cells(sheet) if cell.value is not None and cell.row not in rows and cell.column not in columns), None
+    first = min((cell.row for cell in sheet._cells.values() if cell.value is not None), default=None)
+    shown = min(
+        (cell.row for cell in sheet._cells.values() if cell.value is not None and cell.row not in rows and cell.column not in columns),
+        default=None,
     )
     spans = [(row, None, None, None) for row in {first, shown} if row is not None]
     for table in sheet.tables.values():
         if table.headerRowCount != 0:  # None is the default: one header row
             min_col, min_row, max_col, max_row = openpyxl.utils.cell.range_boundaries(table.ref)
             spans.append((min_row, max_row, min_col, max_col))
+    # Keep only populated header cells. Several tables can sit side by side on one sparse row.
+    by_row = {row: [] for row, *_ in spans}
+    for (row, column), cell in sheet._cells.items():
+        if row in by_row and isinstance(cell.value, str) and names_a_secret(cell.value):
+            by_row[row].append(column)
+    for matches in by_row.values():
+        matches.sort()
     for row, last, low, high in spans:
-        for (at_row, column), cell in sheet._cells.items():
-            if at_row == row and (low is None or low <= column <= high):
-                if isinstance(cell.value, str) and names_a_secret(cell.value):
-                    found.setdefault(column, []).append((row, last))
+        matches = by_row[row]
+        if low is not None:
+            matches = matches[bisect_left(matches, low) : bisect_right(matches, high)]
+        for column in matches:
+            found.setdefault(column, []).append((row, last))
     return found
 
 
