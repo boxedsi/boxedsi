@@ -1,5 +1,7 @@
 import datetime
+import os
 import re
+import time
 import zipfile
 
 import openpyxl
@@ -15,6 +17,7 @@ from openpyxl.worksheet.hyperlink import Hyperlink
 
 from boxed.detect import DetectConfig
 from boxed.formats import FileReport, FormatError, mask_file, restore_file
+from boxed.formats.tabular import _secret_headers
 from boxed.mask import MarkerMap, dictionary_kinds
 
 from . import EMPTY_CUSTOM_PROPERTIES, assert_clean, rewrite_zip
@@ -965,6 +968,42 @@ def test_xlsx_a_hidden_row_before_the_visible_header_does_not_hide_the_secret_co
     copy = openpyxl.load_workbook(dest).active
     assert (copy["A2"].value, copy["B2"].value, copy["A3"].value, copy["B3"].value) == ("login", "password", "admin", "[SECRET_1]")
     assert report.dropped == ["hidden rows"] and report.complete is False
+
+
+def test_xlsx_many_declared_tables_do_not_scan_the_whole_sheet_for_each_header():
+    from openpyxl.worksheet.table import Table
+
+    sheet = openpyxl.Workbook().active
+    sheet.append(["Directory"])
+    expected = []
+    for index in range(3000):
+        row = 2 + index * 3
+        sheet.append(["Password", "Name", "Password", "Password"])
+        sheet.append(["a", "b", "c", "d"])
+        sheet.append(["e", "f", "g", "h"])
+        sheet.tables.add(Table(displayName=f"Group_{index}", ref=f"B{row}:C{row + 2}"))
+        expected.append((row, row + 2))
+
+    start = time.process_time()
+    headers = _secret_headers(openpyxl, sheet, set(), set())
+    elapsed = time.process_time() - start
+    assert headers == {3: expected}  # the labels on either side of each table do not count
+    budget = 0.5 * float(os.environ.get("BOXED_TEST_TIME_FACTOR", "1"))
+    assert elapsed < budget, elapsed
+
+
+def test_xlsx_side_by_side_headers_keep_their_own_bounds_without_filling_gaps():
+    from openpyxl.worksheet.table import Table
+
+    sheet = openpyxl.Workbook().active
+    sheet["H4"] = sheet["F4"] = sheet["D4"] = sheet["B4"] = "Password"
+    sheet["A1"] = "Directory"
+    sheet.add_table(Table(displayName="Left", ref="B4:C6"))
+    sheet.add_table(Table(displayName="Right", ref="E4:F8"))
+    sheet.add_table(Table(displayName="NoHeader", ref="H4:I9", headerRowCount=0))
+    before = set(sheet._cells)
+    assert _secret_headers(openpyxl, sheet, set(), set()) == {2: [(4, 6)], 6: [(4, 8)]}
+    assert set(sheet._cells) == before
 
 
 def test_xlsx_the_header_of_a_declared_table_names_its_secret_columns(tmp_path):

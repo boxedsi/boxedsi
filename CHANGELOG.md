@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 First public version. Alpha: no external security audit. See [SECURITY.md](SECURITY.md). Details of each part are in [docs/guide/](docs/guide/README.md).
 
+### Changed
+
+- XLSX masking checks declared table headers without rescanning the whole sheet for each table.
+
 ### Added
 
 - `boxed mask` and `boxed restore`: local masking of secrets and personal data with typed placeholders such as `[EMAIL_1]`, levels 0-3, scopes; restore never guesses.
